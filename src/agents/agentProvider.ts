@@ -1,4 +1,5 @@
 import { ProcessInfo } from '../processes';
+import { ShellKind } from './commandLine';
 
 export const AGENT_IDS = ['claude', 'codex', 'copilot', 'gemini', 'opencode'] as const;
 
@@ -23,7 +24,7 @@ export interface AgentProvider {
   readonly displayName: string;
   readonly fidelity: ResumeFidelity;
   detect(processes: readonly ProcessInfo[]): Promise<AgentSession[]>;
-  resumeCommand(executable: string, session: AgentSessionRecord): string;
+  resumeCommand(executable: string, session: AgentSessionRecord, shell?: ShellKind): string;
 }
 
 export function isAgentId(value: unknown): value is AgentId {

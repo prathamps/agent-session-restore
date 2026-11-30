@@ -4,10 +4,13 @@ import { LATEST_IN_DIRECTORY_AGENTS } from './catalog';
 import { ClaudeProvider } from './claude/claudeProvider';
 import { SessionRegistry, claudeSessionsDir } from './claude/sessionRegistry';
 import { LatestInDirectoryProvider } from './latestInDirectoryProvider';
+import { CopilotProvider } from './copilot/copilotProvider';
+import { CopilotSessionRegistry, copilotSessionsDir } from './copilot/sessionRegistry';
 
 export function createAgentProviders(tree: ProcessTree): AgentProvider[] {
   const registry = new SessionRegistry(claudeSessionsDir(), (pid) => tree.isAlive(pid));
-  return [new ClaudeProvider(registry), ...LATEST_IN_DIRECTORY_AGENTS.map((spec) => new LatestInDirectoryProvider(spec))];
+  const copilot = new CopilotProvider(new CopilotSessionRegistry(copilotSessionsDir()));
+  return [new ClaudeProvider(registry), copilot, ...LATEST_IN_DIRECTORY_AGENTS.map((spec) => new LatestInDirectoryProvider(spec))];
 }
 
 export function providersById(providers: readonly AgentProvider[]): ReadonlyMap<AgentId, AgentProvider> {

@@ -1,6 +1,6 @@
 import { ProcessInfo } from '../processes';
 import { AgentId, AgentProvider, AgentSession, AgentSessionRecord } from './agentProvider';
-import { FlagPolicy, programName, rebuildCommand } from './commandLine';
+import { FlagPolicy, programName, rebuildCommand, ShellKind } from './commandLine';
 
 export interface LatestInDirectorySpec {
   readonly id: AgentId;
@@ -25,8 +25,8 @@ export class LatestInDirectoryProvider implements AgentProvider {
     return Promise.resolve(sessions);
   }
 
-  resumeCommand(executable: string, session: AgentSessionRecord): string {
-    return rebuildCommand(executable, session.launchArgv, this.spec.flags, this.spec.resumeArgs);
+  resumeCommand(executable: string, session: AgentSessionRecord, shell?: ShellKind): string {
+    return rebuildCommand(executable, session.launchArgv, this.spec.flags, this.spec.resumeArgs, shell);
   }
 
   private launches(process: ProcessInfo): boolean {

@@ -1,7 +1,7 @@
 import { ProcessInfo } from '../../processes';
 import { AgentProvider, AgentSession, AgentSessionRecord } from '../agentProvider';
 import { CLAUDE_FLAGS } from '../catalog';
-import { rebuildCommand } from '../commandLine';
+import { rebuildCommand, ShellKind } from '../commandLine';
 import { RegistryEntry } from './registryEntry';
 import { SessionRegistry } from './sessionRegistry';
 
@@ -18,9 +18,9 @@ export class ClaudeProvider implements AgentProvider {
     return entries.flatMap((entry) => sessionFor(entry, byPid.get(entry.pid)));
   }
 
-  resumeCommand(executable: string, session: AgentSessionRecord): string {
+  resumeCommand(executable: string, session: AgentSessionRecord, shell?: ShellKind): string {
     const target = session.sessionId === undefined ? ['--continue'] : ['--resume', session.sessionId];
-    return rebuildCommand(executable, session.launchArgv, CLAUDE_FLAGS, target);
+    return rebuildCommand(executable, session.launchArgv, CLAUDE_FLAGS, target, shell);
   }
 }
 

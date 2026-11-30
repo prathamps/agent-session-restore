@@ -44,7 +44,7 @@ export const COPILOT: LatestInDirectorySpec = {
   resumeArgs: ['--continue'],
   flags: {
     drop: ['--continue'],
-    dropWithValue: ['-r', '--resume', '-C', '--cd', '-p', '--prompt'],
+    dropWithValue: ['-r', '--resume', '--session-id', '-C', '--cd', '-p', '--prompt'],
     keepWithValue: ['--model', '--agent', '--allow-tool', '--deny-tool', '--allow-url', '--deny-url', '--add-dir'],
   },
 };
@@ -73,4 +73,4 @@ export const OPENCODE: LatestInDirectorySpec = {
   },
 };
 
-export const LATEST_IN_DIRECTORY_AGENTS: readonly LatestInDirectorySpec[] = [CODEX, COPILOT, GEMINI, OPENCODE];
+export const LATEST_IN_DIRECTORY_AGENTS: readonly LatestInDirectorySpec[] = [CODEX, GEMINI, OPENCODE];

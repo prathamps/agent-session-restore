@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { TerminalAgentDetector } from '../agents';
 import { ProcessTree } from '../processes';
 import { describeLiveTerminal, restorableTerminals } from './liveTerminals';
-import { Snapshot, buildSnapshot, shellPidsOf } from './snapshot';
+import { Snapshot, buildSnapshot, shellCwdsOf, shellPidsOf } from './snapshot';
 import { SnapshotStore } from './snapshotStore';
 import { decideWrite } from './writePolicy';
 
@@ -45,18 +45,22 @@ export class TerminalTracker implements vscode.Disposable {
   }
 
   async refresh(): Promise<void> {
-    const snapshot = await this.capture();
-    const decision = decideWrite(this.lastSaved, snapshot);
-    if (decision === 'immediate') {
-      this.persist(snapshot);
-    } else if (decision === 'deferred') {
-      this.persistAfterSettle();
+    try {
+      const snapshot = await this.capture();
+      const decision = decideWrite(this.lastSaved, snapshot);
+      if (decision === 'immediate') {
+        this.persist(snapshot);
+      } else if (decision === 'deferred') {
+        this.persistAfterSettle();
+      }
+    } catch (error) {
+      this.log.warn(`Keeping the last snapshot: ${String(error)}`);
     }
   }
 
   private async capture(): Promise<Snapshot> {
     const terminals = await Promise.all(restorableTerminals().map(describeLiveTerminal));
-    const sessionsByShell = await this.detector.sessionsByShell(shellPidsOf(terminals));
+    const sessionsByShell = await this.detector.sessionsByShell(shellPidsOf(terminals), shellCwdsOf(terminals));
     return buildSnapshot(terminals, sessionsByShell, (pid) => this.tree.cwdOf(pid), Date.now());
   }
 
@@ -69,9 +73,13 @@ export class TerminalTracker implements vscode.Disposable {
 
   private async persistIfStillChanged(): Promise<void> {
     this.settleTimer = undefined;
-    const snapshot = await this.capture();
-    if (decideWrite(this.lastSaved, snapshot) !== 'skip') {
-      this.persist(snapshot);
+    try {
+      const snapshot = await this.capture();
+      if (decideWrite(this.lastSaved, snapshot) !== 'skip') {
+        this.persist(snapshot);
+      }
+    } catch (error) {
+      this.log.warn(`Keeping the last snapshot: ${String(error)}`);
     }
   }
 

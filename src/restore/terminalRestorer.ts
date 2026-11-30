@@ -1,10 +1,11 @@
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
 import { AgentId, AgentProvider, AgentSessionRecord, TerminalAgentDetector } from '../agents';
+import { programName, shellKindFor, withWorkingDirectory } from '../agents/commandLine';
 import { restorableTerminals } from '../terminal-snapshot/liveTerminals';
 import { Snapshot, TerminalRecord } from '../terminal-snapshot/snapshot';
 import { Executables } from './executables';
-import { RestoreAction, planRestore } from './planRestore';
+import { ExistingTerminal, RestoreAction, planRestore } from './planRestore';
 
 export interface RestorerOptions {
   readonly executables: Executables;
@@ -21,11 +22,29 @@ export class TerminalRestorer {
 
   async restore(snapshot: Snapshot): Promise<number> {
     const existing = restorableTerminals();
-    const actions = planRestore(snapshot.terminals, existing.map((terminal) => terminal.name));
+    const descriptions = await this.describeExisting(existing);
+    const actions = planRestore(snapshot.terminals, descriptions);
     for (const action of actions) {
       await this.perform(action, existing);
     }
     return actions.length;
+  }
+
+  private async describeExisting(terminals: readonly vscode.Terminal[]): Promise<ExistingTerminal[]> {
+    const pids = await Promise.all(terminals.map((terminal) => terminal.processId));
+    const knownPids = new Set(pids.filter((pid): pid is number => pid !== undefined));
+    const idle = await this.detector.idleShellPids(knownPids);
+    return terminals.map((terminal, index) => {
+      const pid = pids[index];
+      return { name: terminal.name, reusable: this.isGenericIdleShell(terminal, pid, idle) };
+    });
+  }
+
+  private isGenericIdleShell(terminal: vscode.Terminal, pid: number | undefined, idle: ReadonlySet<number>): boolean {
+    if (pid === undefined || !idle.has(pid)) {
+      return false;
+    }
+    return terminal.name.toLowerCase() === programName([this.detector.shellPathOf(pid) ?? '']);
   }
 
   private async perform(action: RestoreAction, existing: readonly vscode.Terminal[]): Promise<void> {
@@ -35,11 +54,21 @@ export class TerminalRestorer {
     }
     this.log.info(`${action.kind}: "${action.record.name}" in ${action.record.cwd ?? 'default cwd'}`);
     if (action.record.agent !== undefined) {
-      await this.resumeAgent(terminal, action.record.agent);
+      await this.resumeSafely(terminal, action.record);
     }
   }
 
-  private async resumeAgent(terminal: vscode.Terminal, agent: AgentSessionRecord): Promise<void> {
+  private async resumeSafely(terminal: vscode.Terminal, record: TerminalRecord): Promise<void> {
+    try {
+      if (record.agent !== undefined) {
+        await this.resumeAgent(terminal, record.agent, record.cwd);
+      }
+    } catch (error) {
+      this.log.warn(`"${terminal.name}": ${String(error)}`);
+    }
+  }
+
+  private async resumeAgent(terminal: vscode.Terminal, agent: AgentSessionRecord, cwd: string | undefined): Promise<void> {
     const provider = this.providers.get(agent.agent);
     if (provider === undefined) {
       this.log.warn(`"${terminal.name}": no provider for agent "${agent.agent}"; not resuming.`);
@@ -50,7 +79,10 @@ export class TerminalRestorer {
       this.log.info(`"${terminal.name}" already runs an agent; not resuming.`);
       return;
     }
-    const command = provider.resumeCommand(this.options.executables[agent.agent], agent);
+    const pid = await terminal.processId;
+    const shell = pid === undefined ? vscode.env.shell : this.detector.shellPathOf(pid) ?? vscode.env.shell;
+    const kind = shellKindFor(shell);
+    const command = withWorkingDirectory(provider.resumeCommand(this.options.executables[agent.agent], agent, kind), cwd, kind);
     this.log.info(`"${terminal.name}": ${command}`);
     terminal.sendText(command, true);
   }
@@ -60,8 +92,7 @@ export class TerminalRestorer {
     if (shellPid === undefined) {
       return false;
     }
-    const sessionsByShell = await this.detector.sessionsByShell(new Set([shellPid]));
-    return sessionsByShell.has(shellPid);
+    return this.detector.hasLiveAgent(shellPid);
   }
 }
 

@@ -6,6 +6,7 @@ export interface ProcessNode {
 export interface ProcessInfo extends ProcessNode {
   readonly argv: string[];
   readonly cwd?: string;
+  readonly startedAt?: number;
 }
 
 export interface ProcessTree {
@@ -13,6 +14,7 @@ export interface ProcessTree {
   argvOf(pid: number): string[];
   cwdOf(pid: number): string | undefined;
   isAlive(pid: number): boolean;
+  startedAtOf?(pid: number): number | undefined;
 }
 
 export type ParentLookup = (pid: number) => number | undefined;

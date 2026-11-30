@@ -6,11 +6,16 @@ export function restorableTerminals(): vscode.Terminal[] {
 }
 
 export async function describeLiveTerminal(terminal: vscode.Terminal): Promise<LiveTerminal> {
+  const options = terminal.creationOptions;
   return {
     name: terminal.name,
     shellPid: await terminal.processId,
-    cwd: terminal.shellIntegration?.cwd?.fsPath,
+    cwd: terminal.shellIntegration?.cwd?.fsPath ?? ('cwd' in options ? initialCwd(options.cwd) : undefined),
   };
+}
+
+function initialCwd(cwd: string | vscode.Uri | undefined): string | undefined {
+  return typeof cwd === 'string' ? cwd : cwd?.fsPath;
 }
 
 function isRestorable(terminal: vscode.Terminal): boolean {

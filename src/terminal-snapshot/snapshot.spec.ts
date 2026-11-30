@@ -104,4 +104,11 @@ describe('only a well-formed saved snapshot is trusted on startup', () => {
     expect(isSnapshot('snapshot')).toBe(false);
     expect(isSnapshot(undefined)).toBe(false);
   });
+
+  it('rejects malformed saved session IDs and non-string launch arguments before restoration', () => {
+    const snapshot = (agent: unknown): unknown => ({ version: 2, savedAt: NOW, terminals: [{ name: 'copilot', agent }] });
+
+    expect(isSnapshot(snapshot({ agent: 'copilot', sessionId: 'latest; command', launchArgv: [] }))).toBe(false);
+    expect(isSnapshot(snapshot({ agent: 'copilot', sessionId: SESSION, launchArgv: [1] }))).toBe(false);
+  });
 });

@@ -6,6 +6,8 @@ export interface FlagPolicy {
   readonly keepWithValue: readonly string[];
 }
 
+export type ShellKind = 'posix' | 'powershell' | 'cmd';
+
 type FlagKind = keyof FlagPolicy | 'keep';
 
 interface Classification {
@@ -21,16 +23,41 @@ const CLASSIFIERS: Record<FlagKind, (token: string, value: string | undefined) =
 };
 
 const RUNTIME_LAUNCHERS = new Set(['node', 'bun', 'deno', 'tsx']);
-const SCRIPT_EXTENSION = /\.(m|c)?js$/;
+const SCRIPT_EXTENSION = /\.(m|c)?js$/i;
 const SAFE_TOKEN = /^[\w@%+=:,./-]+$/;
+const SHELL_KINDS = new Map<string, ShellKind>([['pwsh', 'powershell'], ['powershell', 'powershell'], ['cmd', 'cmd']]);
 
 export function rebuildCommand(
   executable: string,
   launchArgv: readonly string[],
   policy: FlagPolicy,
   resumeArgs: readonly string[],
+  shell: ShellKind = 'posix',
 ): string {
-  return [executable, ...resumeArgs, ...launchFlags(launchArgv, policy)].map(shellQuote).join(' ');
+  const command = [executable, ...resumeArgs, ...launchFlags(launchArgv, policy)].map((token) => shellQuote(token, shell)).join(' ');
+  return shell === 'powershell' ? `& ${command}` : command;
+}
+
+export function shellKindFor(executable: string | undefined, platform: NodeJS.Platform = process.platform): ShellKind {
+  if (executable === undefined) {
+    return defaultShellKind(platform);
+  }
+  return SHELL_KINDS.get(executableName(executable)) ?? 'posix';
+}
+
+function defaultShellKind(platform: NodeJS.Platform): ShellKind {
+  return platform === 'win32' ? 'cmd' : 'posix';
+}
+
+export function withWorkingDirectory(command: string, cwd: string | undefined, shell: ShellKind): string {
+  if (cwd === undefined) {
+    return command;
+  }
+  const directory = shellQuote(cwd, shell);
+  if (shell === 'powershell') {
+    return `Set-Location -LiteralPath ${directory} -ErrorAction Stop; ${command}`;
+  }
+  return shell === 'cmd' ? `cd /d ${directory} && ${command}` : `cd -- ${directory} && ${command}`;
 }
 
 export function launchFlags(argv: readonly string[], policy: FlagPolicy): string[] {
@@ -51,8 +78,8 @@ export function programName(argv: readonly string[]): string | undefined {
   if (executable === undefined) {
     return undefined;
   }
-  const program = RUNTIME_LAUNCHERS.has(path.basename(executable)) ? script : executable;
-  return program === undefined ? undefined : path.basename(program).replace(SCRIPT_EXTENSION, '');
+  const program = RUNTIME_LAUNCHERS.has(executableName(executable)) ? script : executable;
+  return program === undefined ? undefined : executableName(program).replace(SCRIPT_EXTENSION, '');
 }
 
 function argumentsOf(argv: readonly string[]): readonly string[] {
@@ -60,7 +87,11 @@ function argumentsOf(argv: readonly string[]): readonly string[] {
   if (executable === undefined) {
     return [];
   }
-  return RUNTIME_LAUNCHERS.has(path.basename(executable)) ? rest.slice(1) : rest;
+  return RUNTIME_LAUNCHERS.has(executableName(executable)) ? rest.slice(1) : rest;
+}
+
+function executableName(executable: string): string {
+  return path.win32.basename(executable).replace(/\.exe$/i, '').toLowerCase();
 }
 
 function flagKinds(policy: FlagPolicy): Map<string, FlagKind> {
@@ -88,6 +119,23 @@ function flagName(token: string): string {
   return token.split('=', 1)[0] ?? token;
 }
 
-function shellQuote(token: string): string {
+function shellQuote(token: string, shell: ShellKind): string {
+  if (shell === 'powershell') {
+    return windowsSafeToken(token) ? token : `'${token.replaceAll("'", "''")}'`;
+  }
+  if (shell === 'cmd') {
+    return cmdQuote(token);
+  }
   return SAFE_TOKEN.test(token) ? token : `'${token.replaceAll("'", `'\\''`)}'`;
+}
+
+function windowsSafeToken(token: string): boolean {
+  return /^[\w=:.\\/-]+$/.test(token);
+}
+
+function cmdQuote(token: string): string {
+  if (/["%!\r\n]/.test(token)) {
+    throw new Error('This argument cannot be restored safely in cmd.exe; use PowerShell instead.');
+  }
+  return windowsSafeToken(token) ? token : `"${token}"`;
 }

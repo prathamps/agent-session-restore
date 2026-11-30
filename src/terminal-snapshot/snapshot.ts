@@ -1,4 +1,5 @@
 import { AgentSession, AgentSessionRecord, isAgentId, toSessionRecord } from '../agents';
+import { isSessionId } from '../agents/sessionId';
 
 export interface TerminalRecord {
   readonly name: string;
@@ -22,6 +23,12 @@ export type ShellCwdLookup = (shellPid: number) => string | undefined;
 
 export function shellPidsOf(terminals: readonly LiveTerminal[]): Set<number> {
   return new Set(terminals.flatMap((terminal) => (terminal.shellPid === undefined ? [] : [terminal.shellPid])));
+}
+
+export function shellCwdsOf(terminals: readonly LiveTerminal[]): Map<number, string> {
+  return new Map(terminals.flatMap((terminal) =>
+    terminal.shellPid !== undefined && terminal.cwd !== undefined ? [[terminal.shellPid, terminal.cwd] as const] : [],
+  ));
 }
 
 export function buildSnapshot(
@@ -66,7 +73,14 @@ function isTerminalRecord(value: unknown): value is TerminalRecord {
 }
 
 function isAgentSessionRecord(value: unknown): value is AgentSessionRecord {
-  return isRecord(value) && isAgentId(value.agent) && Array.isArray(value.launchArgv);
+  if (!isRecord(value) || !isAgentId(value.agent) || !Array.isArray(value.launchArgv)) {
+    return false;
+  }
+  return value.launchArgv.every((token: unknown) => typeof token === 'string') && hasValidSessionId(value);
+}
+
+function hasValidSessionId(value: Record<string, unknown>): boolean {
+  return value.sessionId === undefined || isSessionId(value.sessionId);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

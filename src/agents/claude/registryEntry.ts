@@ -1,14 +1,10 @@
+import { isSessionId } from '../sessionId';
+
 export interface RegistryEntry {
   readonly pid: number;
   readonly sessionId: string;
   readonly cwd: string;
   readonly name?: string;
-}
-
-const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-export function isSessionId(value: unknown): value is string {
-  return typeof value === 'string' && SESSION_ID_PATTERN.test(value);
 }
 
 export function parseRegistryEntry(json: string): RegistryEntry | undefined {

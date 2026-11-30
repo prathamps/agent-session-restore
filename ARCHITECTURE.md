@@ -45,12 +45,15 @@ Providers declare their **fidelity**:
 
 | Fidelity | Meaning | Providers |
 |---|---|---|
-| `exact-session` | The exact conversation is resumed by id. | Claude Code |
-| `latest-in-directory` | The agent's own "most recent session here" command is used. | Codex, Copilot CLI, Gemini CLI, OpenCode |
+| `exact-session` | The exact conversation is resumed by id. | Claude Code, Copilot CLI |
+| `latest-in-directory` | The agent's own "most recent session here" command is used. | Codex, Gemini CLI, OpenCode |
 
 Claude Code can be exact because it writes `~/.claude/sessions/<pid>.json` for every running
-process. The other agents expose no such registry, so the extension records that the agent
-was running and where, and lets the agent pick its latest session in that directory.
+process. Copilot's registry adapter associates `inuse.<pid>.lock` and `.hold` files with
+session-start metadata. Its provider requires a unique owned session, rejects locks older
+than a Windows process, and never falls back to the latest conversation. The two exact-session
+providers share UUID validation but keep their storage-specific registry readers separate.
+Other agents are recorded by program name and directory.
 
 Adding an agent that resumes by directory is one entry in `src/agents/catalog.ts`: program
 names to recognise, resume arguments, and a `FlagPolicy` saying which launch flags to drop,
@@ -60,9 +63,10 @@ new class implementing `AgentProvider`, placed in its own folder like `agents/cl
 ### `ProcessTree` (`src/processes/processTree.ts`)
 
 The only view of the operating system the core needs: the pid/ppid table, a process's argv,
-its working directory, and whether a pid is alive. Linux reads `/proc`; macOS shells out to
-`ps` and `lsof`; other platforms get an empty tree, so terminals are still saved but agents
-are not detected.
+its working directory, optional creation time, and whether a pid is alive. Linux reads `/proc`;
+macOS shells out to `ps` and `lsof`; Windows queries CIM once per process snapshot, caches
+decoded command lines and creation times, and falls back to terminal-reported working
+directories. Other platforms get an empty tree.
 
 ## Data flow
 
@@ -75,6 +79,8 @@ are not detected.
 3. **Restore** — on activation, `planRestore` diffs the saved records against the terminals
    VS Code already revived. Missing terminals are created; terminals that had an agent get
    the provider's resume command typed in, unless an agent is already running there.
+   The actual shell process determines quoting, including the PowerShell call operator.
+   Live-agent detection does not depend on session metadata being readable.
 
 ## Invariants
 
@@ -88,7 +94,8 @@ are not detected.
 
 ## Evolution triggers
 
-- A second exact-session agent → extract the registry-reading pattern shared with Claude.
+- Another exact-session registry with the same storage format → share its reader.
 - Per-agent settings beyond the executable → move `executables` into a per-provider config
   object owned by the provider.
-- Windows support → a `ProcessTree` built on `wmic`/PowerShell; nothing in the core changes.
+- Windows process directories → use a process adapter if one becomes available; keep CIM
+  discovery batched and asynchronous.
